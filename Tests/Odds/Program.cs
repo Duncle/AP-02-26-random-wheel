@@ -6,6 +6,46 @@ static void Check(bool ok, string detail)
         throw new Exception(detail);
 }
 
+// Only a revealed final counts in the catalog. A saved attempt stays rerollable.
+foreach (var mode in Enum.GetValues<WheelMode>())
+{
+    var pair = new[] { "A", "B" }.Select(name => new WheelCandidate { Id = name, Name = name, Weight = 1 });
+    var session = WheelSession.Create(pair, "final", mode, 2, 1, 1);
+    var first = session.Prepare(() => 0);
+    int expected = mode == WheelMode.Elimination ? 1 - first.Choice : first.Choice;
+    Check(session.RecordedWinner == -1 && session.Provisional == null, "Winner leaked during spin");
+    Check(session.Reveal(first.Number, "first") && !session.Reveal(first.Number, "later") &&
+        session.WonAt == "first" && session.Active && session.RecordedWinner == expected &&
+        WheelAudit.Replays(session), "Final was not provisionally recorded exactly once");
+    Check(session.Discard(first.Number) && session.RecordedWinner == -1 && session.WonAt == null,
+        "Discard left a provisional winner");
+    var second = session.Prepare(() => 1);
+    Check(!session.Reveal(first.Number, "stale") && session.Reveal(second.Number, "second") &&
+        session.RecordedWinner == 1 - expected, "Reroll did not replace the previous winner");
+    session.Archive();
+    Check(session.Winner == 1 - expected && session.WonAt == "second" && !session.Interrupted &&
+        session.Journal.Count == 2 && session.Journal[0].Discarded && WheelAudit.Replays(session),
+        "Leaving a revealed final lost the result");
+    var interrupted = WheelSession.Create(pair, "interrupted", mode, 2, 1, 1);
+    interrupted.Prepare(() => 0);
+    interrupted.Archive();
+    Check(interrupted.Interrupted && interrupted.RecordedWinner == -1 && WheelAudit.Replays(interrupted),
+        "An unrevealed draw became a winner");
+}
+
+var tournament = WheelSession.Create(Enumerable.Range(1, 8).Select(i =>
+    new WheelCandidate { Id = i.ToString(), Name = i.ToString(), Weight = 1 }), "bracket", WheelMode.Tournament, 2, 1, 1);
+while (tournament.Active)
+{
+    var step = tournament.Prepare(() => 1);
+    bool final = step.Match == tournament.Matches.Count - 1;
+    Check(tournament.Reveal(step.Number, "landed") && tournament.MatchWinner(step.Match) == step.Choice &&
+        tournament.RecordedWinner == (final ? step.Choice : -1) && tournament.NextMatch == step.Match,
+        "Revealed match advanced the bracket or counted as a tournament victory");
+    Check(tournament.Apply(step.Number) && !tournament.Apply(step.Number) && WheelAudit.Replays(tournament),
+        "Accepting the preview changed the replay");
+}
+
 foreach (var mode in Enum.GetValues<WheelMode>())
 {
     var pool = Enumerable.Range(0, 12).Select(i => new WheelCandidate

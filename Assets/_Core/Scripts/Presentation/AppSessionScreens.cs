@@ -47,7 +47,7 @@ namespace AnimeWheel.Presentation
         private const string WheelStyleKey = "AnimeWheel.Space";
         private bool spaceStyle = PlayerPrefs.GetInt(WheelStyleKey, 0) != 0;
         private bool showEliminated;
-#if !UNITY_EDITOR
+#if !UNITY_EDITOR && !UNITY_WEBGL
         private bool? priorFullscreen;
 #endif
 
@@ -140,12 +140,12 @@ namespace AnimeWheel.Presentation
             else
                 packs.Add(Text("Сохранённые паки появятся здесь.", "muted"));
             tail.Add(packs);
-            WheelSession latest = database.Data.Sessions.LastOrDefault(item => item.Winner >= 0);
+            WheelSession latest = database.Data.Sessions.LastOrDefault(item => item.RecordedWinner >= 0);
             if (latest != null)
             {
                 var winner = Card("home-winner");
                 winner.Add(Text("Последний победитель", "strong"));
-                winner.Add(Text(latest.Candidates[latest.Winner].Name, "section-title"));
+                winner.Add(Text(latest.Candidates[latest.RecordedWinner].Name, "section-title"));
                 winner.Add(Button("Открыть в истории", () => OpenSessionHistory(latest), "gold"));
                 tail.Add(winner);
             }
@@ -886,17 +886,23 @@ namespace AnimeWheel.Presentation
             }
             if (session.Winner >= 0)
             {
-                var result = Card("wheel-winner", "gold-edge");
-                WheelCandidate winner = session.Candidates[session.Winner];
-                result.Add(Text(winner.Name, "section-title"));
-                if (!string.IsNullOrWhiteSpace(winner.Adviser))
-                    result.Add(Text($"Советчик · {winner.Adviser}", "gold-text"));
-                result.Add(Actions(Button("Открыть в истории", () => OpenSessionHistory(session), "gold"),
+                var resultActions = Actions(Button("Открыть в истории", () => OpenSessionHistory(session), "gold"),
                     Button("Повторить настройки", () =>
                     {
                         RepeatSession(session);
                         Navigate(Screen.Session);
-                    }, "primary")));
+                    }, "primary"));
+                WheelCandidate winner = session.Candidates[session.Winner];
+                // In stream view the banner already names the winner.
+                VisualElement result = resultActions;
+                if (!streamView)
+                {
+                    result = Card("wheel-winner", "gold-edge");
+                    result.Add(Text(winner.Name, "section-title"));
+                    if (!string.IsNullOrWhiteSpace(winner.Adviser))
+                        result.Add(Text($"Советчик · {winner.Adviser}", "gold-text"));
+                    result.Add(resultActions);
+                }
                 CatalogTitle titleEntry = catalogTitles.Find(item => item.Id == winner.Id);
                 if (titleEntry != null)
                     result.Add(Button("В каталог", () => OpenCatalogWinner(titleEntry), "", "catalog"));
@@ -910,7 +916,7 @@ namespace AnimeWheel.Presentation
 
         private static string StepAction(WheelSession session, WheelStep step) => step.Discarded ? "Попытка отменена" : step.Seconds == 0
             ? "Автопроход" : session.Mode == WheelMode.Elimination ? "Выбывает"
-            : session.Mode == WheelMode.Tournament && step.Choice != session.Winner ? "Проходит дальше" : "Побеждает";
+            : session.Mode == WheelMode.Tournament && step.Choice != session.RecordedWinner ? "Проходит дальше" : "Побеждает";
 
         private static string StepDescription(WheelSession session, WheelStep step) =>
             $"{(step.Match >= 0 ? $"Матч {step.Match + 1} · " : "")}{StepAction(session, step)} · {ListExchange.TitleLine(session.Candidates[step.Choice])}" +
@@ -965,7 +971,7 @@ namespace AnimeWheel.Presentation
                 foreach (WheelStep step in session.Journal)
                     journal.Add(Text(StepDescription(session, step), "notice", "edge"));
                 if (session.Pending != null && session.Pending == review)
-                    journal.Add(Text($"Ожидает подтверждения · {session.Candidates[review.Choice].Name}", "gold-text"));
+                    journal.Add(Text($"Предварительно · {StepDescription(session, review)}", "gold-text"));
                 else if (session.Journal.Count == 0)
                     side.Add(Text("Результаты появятся после первой крутки.", "muted"));
                 return side;
@@ -1060,7 +1066,9 @@ namespace AnimeWheel.Presentation
         private void SetStream(bool enabled)
         {
             streamView = enabled;
-#if !UNITY_EDITOR
+#if UNITY_WEBGL && !UNITY_EDITOR
+            SetBrowserStream(enabled);
+#elif !UNITY_EDITOR
             if (enabled && !compact)
             {
                 priorFullscreen = UnityEngine.Screen.fullScreen;
@@ -1164,10 +1172,22 @@ namespace AnimeWheel.Presentation
                 return;
             spinning?.Pause();
             spinning = null;
+            try
+            {
+                sessions.Reveal(session.Id, step.Number);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                review = CurrentSession?.Pending;
+                RenderPage();
+                Notify("Ошибка записи базы", exception.Message);
+                return;
+            }
             review = step;
             if (session.PendingWinner() >= 0) celebrationStart = Time.unscaledTimeAsDouble;
             rotation = SectorAngle(session.Options(), session.Id, step);
-            if (currentScreen == Screen.Wheel) RenderPage();
+            if (currentScreen is Screen.Wheel or Screen.Bracket or Screen.History or Screen.Home)
+                RenderPage();
             ScheduleNextSpin();
         }
 

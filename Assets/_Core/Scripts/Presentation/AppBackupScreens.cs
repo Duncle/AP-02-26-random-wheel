@@ -99,7 +99,7 @@ namespace AnimeWheel.Presentation
                 if (index >= 0 && (BackupExchange.SameSession(database.Data.Sessions[index], session) || !replace))
                     continue;
                 if (session.Active && ActiveSession != null && ActiveSession.Id != session.Id)
-                    BackupExchange.Archive(session);
+                    session.Archive();
                 if (index < 0)
                     database.Data.Sessions.Add(session);
                 else

@@ -49,8 +49,6 @@
     if (!placement) return;
     const {x,y,diameter,bottom} = placement;
     const rect = canvas.getBoundingClientRect();
-    const host = document.fullscreenElement || document.body;
-    if (hub.parentElement !== host) host.append(hub);
     const size = rect.width * diameter;
     const cut = size / 2 - (bottom - y) * rect.height;
     Object.assign(hub.style, {
@@ -63,8 +61,27 @@
     if (video?.paused) video.play().catch(() => {});
   }
   window.addEventListener('resize', position);
-  document.addEventListener('fullscreenchange', position);
+  // The wheel and its DOM overlays must share a fullscreen ancestor. Children
+  // of a fullscreen canvas are fallback content and cannot be displayed.
+  let requested = false, entered = false, entering = false;
+  document.addEventListener('fullscreenchange', () => requestAnimationFrame(position));
   window.AnimeWheelHub = {
+    fullscreen(enabled) {
+      requested = enabled;
+      if (!enabled) {
+        if (entered && document.fullscreenElement === document.documentElement)
+          document.exitFullscreen().catch(() => {});
+        entered = false;
+      } else if (document.fullscreenEnabled && !document.fullscreenElement && !entering) {
+        entering = true;
+        // Stream layout remains usable even when the browser denies fullscreen.
+        document.documentElement.requestFullscreen().then(() => {
+          if (requested) entered = true;
+          else if (document.fullscreenElement === document.documentElement) return document.exitFullscreen();
+        }).catch(() => {}).finally(() => { entering = false; });
+      }
+    },
+    exitedFullscreen: () => entered && !document.fullscreenElement,
     place(x,y,diameter,bottom,count,colors) {
       placement = {x,y,diameter,bottom,count};
       const roles = ['bg','surface','panel','raised','border','text','muted','accent','ink','gold','error','first','orange','pink','second'];

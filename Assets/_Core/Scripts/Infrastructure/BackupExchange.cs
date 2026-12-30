@@ -61,16 +61,9 @@ namespace AnimeWheel.Infrastructure
             if (left.Active || !right.Active)
                 return false;
             var incoming = JsonUtility.FromJson<WheelSession>(JsonUtility.ToJson(right));
-            Archive(incoming);
+            incoming.Archive();
             return JsonUtility.ToJson(left) == JsonUtility.ToJson(incoming);
         }
 
-        public static void Archive(WheelSession session)
-        {
-            if (session.Pending != null)
-                session.Discard(session.Pending.Number);
-            if (session.Active)
-                session.Interrupted = true;
-        }
     }
 }
