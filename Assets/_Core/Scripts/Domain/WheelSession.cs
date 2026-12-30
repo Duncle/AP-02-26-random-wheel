@@ -60,6 +60,7 @@ namespace AnimeWheel.Domain
         public int Match = -1;
         public int Choice;
         public bool Discarded;
+        public bool Revealed;
         public int Seconds;
         public int ExternalOffset = -1;
         public List<int> Words = new();
@@ -122,6 +123,28 @@ namespace AnimeWheel.Domain
         public bool Active => Winner < 0 && !Interrupted;
         public int Remaining => LiveWeights.Count(weight => weight > 0);
         public WheelStep Pending => Prepared.Count == 0 ? null : Prepared[0];
+        // A prepared draw is private until the animation lands. Keep the bracket
+        // and weights unchanged while the player can still reroll this attempt.
+        public WheelStep Provisional => Pending is { Revealed: true } ? Pending : null;
+        public int RecordedWinner => Provisional != null ? PendingWinner() : Winner;
+        public int MatchWinner(int index) => Provisional?.Match == index ? Provisional.Choice : Matches[index].Winner;
+
+        public bool Reveal(int number, string timestamp)
+        {
+            if (!Active || Pending?.Number != number || Pending.Revealed) return false;
+            Pending.Revealed = true;
+            if (PendingWinner() >= 0) WonAt = timestamp;
+            return true;
+        }
+
+        public void Archive()
+        {
+            if (Provisional != null)
+                Apply(Pending.Number);
+            else if (Pending != null)
+                Discard(Pending.Number);
+            if (Active) Interrupted = true;
+        }
 
         public static WheelSession Create(IEnumerable<WheelCandidate> candidates, string pack, WheelMode mode,
             int groupSize, int minimumSeconds, int maximumSeconds, SpinTimings timings = null, bool deferDraw = false)
@@ -301,6 +324,7 @@ namespace AnimeWheel.Domain
             if (!Active || Pending == null || Pending.Number != number)
                 return false;
             Pending.Discarded = true;
+            WonAt = null;
             Journal.Add(Pending);
             Prepared.Clear();
             return true;

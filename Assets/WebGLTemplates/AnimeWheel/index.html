@@ -149,7 +149,7 @@
     })();
   </script>
   <script src="music.js"></script>
-  <script src="hub.js"></script>
+  <script src="hub.js?v={{{ PRODUCT_VERSION }}}"></script>
   <script>
     const canvas = document.getElementById("unity-canvas");
     const loading = document.getElementById("loading");
@@ -247,10 +247,11 @@
     // Unity Web stores files in /idbfs/<hash of the page directory>.
     // Copy the old Pages save once, before Unity mounts its filesystem.
     async function migratePagesSave() {
-      if (new URL(".", location.href).href !== "https://duncle.github.io/AP-02-26/") return;
+      if (new URL(".", location.href).href !== "https://duncle.github.io/AP-02-26-random-wheel/") return;
       const first = "/idbfs/57e8fd256cf8bfcfc0bd445272b7f3ab";
       const previous = "/idbfs/ebe003728bd2aa7d13c3b79dafe8edd8";
-      const to = "/idbfs/bea8f66edc14972fe8738c60d6c9f138";
+      const recent = "/idbfs/bea8f66edc14972fe8738c60d6c9f138";
+      const to = "/idbfs/b04221b16a08d1ae976efce60b9793fc";
       await new Promise((resolve, reject) => {
         const open = indexedDB.open("/idbfs");
         // On a fresh browser let Unity create the database with its own schema.
@@ -271,8 +272,14 @@
           existing.onsuccess = () => {
             if (existing.result !== undefined) return;
             // Prefer the latest site, including an intentionally cleared catalog.
-            const saved = files.getKey(previous + "/anime-wheel.json");
-            saved.onsuccess = () => copySave(saved.result === undefined ? first : previous);
+            const paths = [recent, previous, first];
+            function findSave() {
+              const from = paths.shift();
+              if (!from) return;
+              const saved = files.getKey(from + "/anime-wheel.json");
+              saved.onsuccess = () => saved.result === undefined ? findSave() : copySave(from);
+            }
+            findSave();
           };
           function copySave(from) {
             const source = files.openCursor(IDBKeyRange.bound(from, from + "/\uffff"));

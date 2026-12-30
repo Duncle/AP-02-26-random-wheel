@@ -14,6 +14,28 @@ namespace AnimeWheel.Presentation
         [DllImport("__Internal")]
         private static extern void AnimeWheelHideHub();
 
+        [DllImport("__Internal")]
+        private static extern void AnimeWheelFullscreen(int enabled);
+
+        [DllImport("__Internal")]
+        private static extern int AnimeWheelExitedFullscreen();
+
+        private IVisualElementScheduledItem fullscreenMonitor;
+
+        private void SetBrowserStream(bool enabled)
+        {
+            fullscreenMonitor?.Pause();
+            fullscreenMonitor = null;
+            AnimeWheelFullscreen(enabled && !compact ? 1 : 0);
+            if (!enabled || compact) return;
+            // Browser Escape may be consumed before it reaches UI Toolkit.
+            fullscreenMonitor = app.schedule.Execute(() =>
+            {
+                if (streamView && AnimeWheelExitedFullscreen() != 0)
+                    ToggleStream();
+            }).Every(100);
+        }
+
         // Browser GIF playback follows the stationary rim, not the spinning sectors.
         private void AttachWheelCenter(WheelGraphic graphic, VisualElement slot, int count)
         {

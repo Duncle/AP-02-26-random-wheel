@@ -60,7 +60,7 @@ namespace AnimeWheel.Application
 
                 WheelSession previous = Active;
                 if (previous != null)
-                    End(previous);
+                    previous.Archive();
                 store.Sessions.Add(session);
                 store.Save();
             }
@@ -95,6 +95,14 @@ namespace AnimeWheel.Application
             }
         }
 
+        public void Reveal(string sessionId, int number)
+        {
+            EnsureWritable();
+            WheelSession session = Active;
+            if (session?.Id == sessionId && session.Reveal(number, DateTime.UtcNow.ToString("O")))
+                store.Save();
+        }
+
         public bool Discard(string sessionId, int number)
         {
             EnsureWritable();
@@ -111,7 +119,8 @@ namespace AnimeWheel.Application
             WheelSession session = Active;
             if (session?.Id != sessionId || !session.Apply(number))
                 return false;
-            if (session.Winner >= 0) session.WonAt = DateTime.UtcNow.ToString("O");
+            if (session.Winner >= 0 && string.IsNullOrEmpty(session.WonAt))
+                session.WonAt = DateTime.UtcNow.ToString("O");
             store.Save();
             return true;
         }
@@ -122,19 +131,9 @@ namespace AnimeWheel.Application
             WheelSession session = Active;
             if (session?.Id != sessionId)
                 return false;
-            End(session);
+            session.Archive();
             store.Save();
             return true;
-        }
-
-        private static void End(WheelSession session)
-        {
-            if (session.Pending != null)
-                session.Discard(session.Pending.Number);
-            if (session.Active)
-                session.Interrupted = true;
-            else if (session.Winner >= 0)
-                session.WonAt = DateTime.UtcNow.ToString("O");
         }
 
         private void EnsureWritable()

@@ -75,7 +75,7 @@ namespace AnimeWheel.Presentation
             public string Adviser { get; }
             public string Source { get; }
             public bool Completed => Winner.Length > 0;
-            public string Status => Completed ? "Завершена" : "Прервана";
+            public string Status => Wheel?.Active == true ? "Предварительно" : Completed ? "Завершена" : "Прервана";
             public bool HasBracket => Mode == HistoryModes[3];
             public bool ExternalSource => Source == "RANDOM.ORG";
             public WheelSession Wheel { get; set; }
@@ -84,7 +84,7 @@ namespace AnimeWheel.Presentation
         private static LibrarySession HistoryItem(WheelSession session)
         {
             DateTime date = DateTime.Parse(session.Created, null, DateTimeStyles.RoundtripKind).ToLocalTime();
-            WheelCandidate winner = session.Winner < 0 ? null : session.Candidates[session.Winner];
+            WheelCandidate winner = session.RecordedWinner < 0 ? null : session.Candidates[session.RecordedWinner];
             return new LibrarySession(date.ToString("d MMMM", CultureInfo.GetCultureInfo("ru-RU")), date.ToString("HH:mm"),
                 session.Pack, ModeName(session.Mode), session.Candidates.Count, winner?.Name ?? "",
                 winner?.Adviser ?? "", RandomSourceLabel(session)) { Wheel = session };
@@ -118,8 +118,8 @@ namespace AnimeWheel.Presentation
         private HashSet<string> CatalogWinnerIds()
         {
             var winners = new HashSet<string>(database.Data.Sessions
-                .Where(session => session.Winner >= 0)
-                .Select(session => session.Candidates[session.Winner].Id));
+                .Where(session => session.RecordedWinner >= 0)
+                .Select(session => session.Candidates[session.RecordedWinner].Id));
             if (showSamples)
                 foreach (CatalogTitle sample in sampleTitles)
                     if (SampleHistory.Any(session => session.Winner == sample.Name))
@@ -243,11 +243,11 @@ namespace AnimeWheel.Presentation
             target.Clear();
             var winners = CatalogWinnerIds();
             var dates = new Dictionary<string, DateTime>();
-            foreach (var session in database.Data.Sessions.Where(s => s.Winner >= 0))
+            foreach (var session in database.Data.Sessions.Where(s => s.RecordedWinner >= 0))
             {
                 if (!DateTime.TryParse(session.WonAt, out var date) && !DateTime.TryParse(session.Created, out date))
                     continue;
-                string id = session.Candidates[session.Winner].Id;
+                string id = session.Candidates[session.RecordedWinner].Id;
                 if (!dates.TryGetValue(id, out var old) || date.ToLocalTime().Date > old)
                     dates[id] = date.ToLocalTime().Date;
             }
@@ -587,7 +587,7 @@ namespace AnimeWheel.Presentation
                 themes.Apply(weightRows);
             }
             var previousWin = title == null ? null : database.Data.Sessions.LastOrDefault(session =>
-                session.Winner >= 0 && session.Candidates[session.Winner].Id == title.Id);
+                session.RecordedWinner >= 0 && session.Candidates[session.RecordedWinner].Id == title.Id);
             if (previousWin != null)
             {
                 bool exact = DateTime.TryParse(previousWin.WonAt, out DateTime when);
@@ -1182,7 +1182,7 @@ namespace AnimeWheel.Presentation
         {
             list.Clear();
             detail.Clear();
-            LibrarySession[] entries = database.Data.Sessions.Where(session => !session.Active)
+            LibrarySession[] entries = database.Data.Sessions.Where(session => !session.Active || session.RecordedWinner >= 0)
                 .Reverse().Select(HistoryItem).Concat(showSamples ? SampleHistory : Array.Empty<LibrarySession>()).ToArray();
             LibrarySession[] matches = entries.Where(session =>
                 (historyMode == HistoryModes[0] || session.Mode == historyMode) &&
@@ -1238,7 +1238,7 @@ namespace AnimeWheel.Presentation
                 button.Add(result);
                 var row = Element("library-history-row");
                 row.Add(button);
-                if (session.Wheel != null)
+                if (session.Wheel is { Active: false })
                 {
                     var menu = ActionsMenu("Действия с круткой", new[] { "Удалить из истории" },
                         _ => DeleteHistoryEntry(session, () => RefreshHistory(list, detail)));
@@ -1272,8 +1272,8 @@ namespace AnimeWheel.Presentation
             {
                 string winnerId = entry.Wheel.Candidates[entry.Wheel.Winner].Id;
                 if (catalogTitles.Any(title => title.Id == winnerId && !title.ManualWin) &&
-                    !database.Data.Sessions.Any(other => other.Id != entry.Wheel.Id && other.Winner >= 0 &&
-                        other.Candidates[other.Winner].Id == winnerId))
+                    !database.Data.Sessions.Any(other => other.Id != entry.Wheel.Id && other.RecordedWinner >= 0 &&
+                        other.Candidates[other.RecordedWinner].Id == winnerId))
                     dialog.Add(Text("Это единственная победа тайтла. В каталоге исчезнет отметка «Выпадал».", "gold-text"));
             }
             dialog.Add(Actions(Button("Отмена", CloseOverlay), Button("Удалить крутку", () =>
@@ -1346,8 +1346,8 @@ namespace AnimeWheel.Presentation
                         PrepareSession(session.Pack, session.Mode);
                     Navigate(Screen.Session);
                 }, string.Empty, "settings"));
-                CatalogTitle winner = session.Wheel?.Winner >= 0
-                    ? catalogTitles.Find(title => title.Id == session.Wheel.Candidates[session.Wheel.Winner].Id)
+                CatalogTitle winner = session.Wheel?.RecordedWinner >= 0
+                    ? catalogTitles.Find(title => title.Id == session.Wheel.Candidates[session.Wheel.RecordedWinner].Id)
                     : session.Wheel == null ? VisibleCatalog().FirstOrDefault(title => LibraryKey(title.Name) == LibraryKey(session.Winner))
                     : null;
                 if (winner != null)
@@ -1381,6 +1381,8 @@ namespace AnimeWheel.Presentation
                 {
                     foreach (WheelStep step in session.Wheel.Journal)
                         journal.Add(Text(StepDescription(session.Wheel, step), "notice", "edge"));
+                    if (session.Wheel.Provisional is { } pending)
+                        journal.Add(Text($"Предварительно · {StepDescription(session.Wheel, pending)}", "notice", "gold-text"));
                 }
                 else
                 {

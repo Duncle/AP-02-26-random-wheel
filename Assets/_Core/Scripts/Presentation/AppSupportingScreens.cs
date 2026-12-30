@@ -1077,9 +1077,10 @@ namespace AnimeWheel.Presentation
                     heading.Add(Text($"Матч {i + 1}", "card-title"));
                     heading.Add(Text(MatchStatus(match, i), "chip", i == current ? "accent-fill" : "raised"));
                     card.Add(heading);
+                    int winner = session.MatchWinner(i);
                     foreach (MatchSlot slot in match.Slots)
                         card.Add(Text(SlotName(slot), "match-name",
-                            session.Resolve(slot) == match.Winner && match.Winner >= 0 ? "gold-text" : "plain"));
+                            session.Resolve(slot) == winner && winner >= 0 ? "gold-text" : "plain"));
                     if (compact)
                         canvas.Add(card);
                     else
@@ -1164,10 +1165,12 @@ namespace AnimeWheel.Presentation
         {
             var match = session.Matches[index];
             var options = session.MatchOptions(index);
-            bool played = match.Winner >= 0;
+            int winner = session.MatchWinner(index);
+            bool played = winner >= 0;
             bool waiting = options.Any(item => item.Index < 0);
             bool bye = options.Length == 1;
-            string status = played ? bye ? "Автопроход" : "Завершён"
+            string status = session.Provisional?.Match == index ? "Предварительно"
+                : played ? bye ? "Автопроход" : "Завершён"
                 : index == current ? "Текущий" : !waiting ? "Готов к матчу"
                 : options.All(item => item.Index < 0) ? "Ожидает участников" : "Группа собирается";
             if (!mobile)
@@ -1206,7 +1209,7 @@ namespace AnimeWheel.Presentation
             {
                 WheelOption option = options[i];
                 int source = match.Slots[i].Match;
-                bool won = played && option.Index == match.Winner;
+                bool won = played && option.Index == winner;
                 var row = Row("battle-row", "edge", won ? "gold-edge" : "plain");
                 table.Add(row);
                 var dot = Element("battle-dot");
@@ -1238,7 +1241,8 @@ namespace AnimeWheel.Presentation
                 body.Add(Text("Шансы в матче появятся, когда определятся все участники.", "small", "muted", "notice", "edge"));
             if (played && !bye)
             {
-                var step = session.Journal.FirstOrDefault(item => !item.Discarded && item.Match == index);
+                var step = session.Provisional?.Match == index ? session.Provisional :
+                    session.Journal.FirstOrDefault(item => !item.Discarded && item.Match == index);
                 string source = step == null ? "Нет данных" : step.ExternalOffset >= 0 ? "RANDOM.ORG" : "Локальный";
                 var audit = Row("between", "wrap", "battle-link");
                 audit.Add(Text($"Источник · {source}", "small"));
